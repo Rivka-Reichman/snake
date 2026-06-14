@@ -1,0 +1,430 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>סנייק - Snake</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    height: 100%;
+    background: #0f1410;
+    font-family: "Segoe UI", system-ui, sans-serif;
+    color: #cde6c0;
+    overflow: hidden;
+    touch-action: none;
+  }
+  body {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 14px;
+    padding: 16px;
+    user-select: none;
+  }
+  .device {
+    background: #1c241a;
+    border-radius: 22px;
+    padding: 18px;
+    box-shadow: 0 18px 40px rgba(0,0,0,.5), inset 0 2px 4px rgba(255,255,255,.05);
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .topbar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 15px;
+    letter-spacing: 1px;
+    padding: 0 4px;
+  }
+  .topbar .label { opacity: .6; font-size: 11px; display: block; }
+  .topbar .val { font-size: 20px; font-weight: 700; color: #aef58a; }
+  .screen-wrap {
+    position: relative;
+    background: #9bb33a;
+    border-radius: 10px;
+    padding: 8px;
+    box-shadow: inset 0 0 0 3px #2c3a1f, inset 0 0 18px rgba(0,0,0,.35);
+  }
+  canvas {
+    display: block;
+    background: #c4d77a;
+    border-radius: 4px;
+    image-rendering: pixelated;
+  }
+  .overlay {
+    position: absolute;
+    inset: 8px;
+    border-radius: 4px;
+    background: rgba(20,28,15,.9);
+    color: #d7f0c4;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    text-align: center;
+    padding: 16px;
+  }
+  .overlay h1 { font-size: 28px; color: #aef58a; letter-spacing: 2px; }
+  .overlay p { font-size: 13px; opacity: .85; line-height: 1.5; }
+  .overlay.hidden { display: none; }
+  .btn {
+    background: #aef58a;
+    color: #16210f;
+    border: none;
+    padding: 11px 26px;
+    font-size: 16px;
+    font-weight: 700;
+    border-radius: 24px;
+    cursor: pointer;
+    letter-spacing: 1px;
+  }
+  .btn:active { transform: scale(.96); }
+
+  .opt-group { width: 100%; }
+  .opt-title { font-size: 12px; opacity: .7; margin-bottom: 6px; }
+  .seg {
+    display: flex;
+    gap: 6px;
+    justify-content: center;
+  }
+  .seg button {
+    flex: 1;
+    background: #2c3a1f;
+    color: #cde6c0;
+    border: 2px solid transparent;
+    padding: 8px 4px;
+    font-size: 13px;
+    font-weight: 600;
+    border-radius: 10px;
+    cursor: pointer;
+  }
+  .seg button.active {
+    border-color: #aef58a;
+    color: #aef58a;
+    background: #22301a;
+  }
+  .toggle-row {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    font-size: 13px;
+    cursor: pointer;
+  }
+  .toggle-row input { width: 18px; height: 18px; accent-color: #aef58a; }
+
+  .controls {
+    display: grid;
+    grid-template-columns: repeat(3, 64px);
+    grid-template-rows: repeat(3, 64px);
+    gap: 8px;
+    justify-content: center;
+  }
+  .ctl {
+    background: #2c3a1f;
+    border: none;
+    border-radius: 14px;
+    color: #aef58a;
+    font-size: 26px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    box-shadow: 0 4px 0 #16210f;
+  }
+  .ctl:active { transform: translateY(3px); box-shadow: 0 1px 0 #16210f; }
+  .ctl.up    { grid-column: 2; grid-row: 1; }
+  .ctl.left  { grid-column: 1; grid-row: 2; }
+  .ctl.right { grid-column: 3; grid-row: 2; }
+  .ctl.down  { grid-column: 2; grid-row: 3; }
+  .hint { font-size: 12px; opacity: .5; text-align: center; }
+  .sound-btn {
+    background: none; border: none; color: #aef58a;
+    font-size: 18px; cursor: pointer; padding: 2px 6px;
+  }
+</style>
+</head>
+<body>
+  <div class="device">
+    <div class="topbar">
+      <div><span class="label">ניקוד</span><span class="val" id="score">0</span></div>
+      <button class="sound-btn" id="soundBtn" title="צליל">🔊</button>
+      <div style="text-align:left"><span class="label">שיא</span><span class="val" id="best">0</span></div>
+    </div>
+
+    <div class="screen-wrap">
+      <canvas id="board" width="320" height="320"></canvas>
+      <div class="overlay" id="overlay">
+        <h1>SNAKE</h1>
+        <div class="opt-group">
+          <div class="opt-title">רמת קושי</div>
+          <div class="seg" id="difficulty">
+            <button data-diff="easy">קל</button>
+            <button data-diff="normal" class="active">בינוני</button>
+            <button data-diff="hard">קשה</button>
+          </div>
+        </div>
+        <label class="toggle-row">
+          <input type="checkbox" id="wrapToggle" checked>
+          מעבר דרך הקירות
+        </label>
+        <button class="btn" id="startBtn">התחל משחק</button>
+      </div>
+    </div>
+
+    <div class="controls">
+      <button class="ctl up"    data-dir="up">▲</button>
+      <button class="ctl left"  data-dir="left">◀</button>
+      <button class="ctl right" data-dir="right">▶</button>
+      <button class="ctl down"  data-dir="down">▼</button>
+    </div>
+    <div class="hint">רווח / לחיצה על המסך = השהיה</div>
+  </div>
+
+<script>
+(function () {
+  const canvas = document.getElementById('board');
+  const ctx = canvas.getContext('2d');
+  const scoreEl = document.getElementById('score');
+  const bestEl = document.getElementById('best');
+  const overlay = document.getElementById('overlay');
+  const startBtn = document.getElementById('startBtn');
+  const diffEl = document.getElementById('difficulty');
+  const wrapToggle = document.getElementById('wrapToggle');
+  const soundBtn = document.getElementById('soundBtn');
+
+  const CELLS = 16;
+  const SIZE = canvas.width / CELLS;
+
+  // difficulty -> {start speed, min speed, ramp per food}
+  const DIFFS = {
+    easy:   { start: 200, min: 110, ramp: 2, mult: 1 },
+    normal: { start: 150, min: 80,  ramp: 4, mult: 1 },
+    hard:   { start: 100, min: 55,  ramp: 6, mult: 2 },
+  };
+  let diffKey = 'normal';
+
+  let snake, dir, nextDir, food, score, speed, loopId, running, paused, wrap, scorePerFood;
+
+  let best = +(localStorage.getItem('snakeBest') || 0);
+  bestEl.textContent = best;
+
+  // ---- sound (Web Audio) ----
+  let soundOn = (localStorage.getItem('snakeSound') ?? '1') === '1';
+  soundBtn.textContent = soundOn ? '🔊' : '🔇';
+  let audioCtx = null;
+  function ensureAudio() {
+    if (!audioCtx) {
+      try { audioCtx = new (window.AudioContext || window.webkitAudioContext)(); }
+      catch (e) { audioCtx = null; }
+    }
+    if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+  }
+  function beep(freq, dur, type, vol) {
+    if (!soundOn || !audioCtx) return;
+    const t = audioCtx.currentTime;
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.type = type || 'square';
+    osc.frequency.value = freq;
+    gain.gain.setValueAtTime(vol || 0.08, t);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    osc.connect(gain).connect(audioCtx.destination);
+    osc.start(t);
+    osc.stop(t + dur);
+  }
+  const sEat  = () => beep(660, 0.09, 'square', 0.10);
+  const sTurn = () => beep(330, 0.04, 'square', 0.05);
+  function sOver() {
+    if (!soundOn || !audioCtx) return;
+    [440, 330, 220, 165].forEach((f, i) =>
+      setTimeout(() => beep(f, 0.16, 'sawtooth', 0.09), i * 110));
+  }
+
+  soundBtn.onclick = () => {
+    soundOn = !soundOn;
+    soundBtn.textContent = soundOn ? '🔊' : '🔇';
+    localStorage.setItem('snakeSound', soundOn ? '1' : '0');
+    if (soundOn) { ensureAudio(); sTurn(); }
+  };
+
+  // ---- difficulty buttons ----
+  diffEl.addEventListener('click', e => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    diffKey = b.dataset.diff;
+    diffEl.querySelectorAll('button').forEach(x => x.classList.toggle('active', x === b));
+  });
+
+  function reset() {
+    const cfg = DIFFS[diffKey];
+    snake = [{ x: 8, y: 8 }, { x: 7, y: 8 }, { x: 6, y: 8 }];
+    dir = { x: 1, y: 0 };
+    nextDir = { x: 1, y: 0 };
+    score = 0;
+    speed = cfg.start;
+    scorePerFood = 10 * cfg.mult;
+    wrap = wrapToggle.checked;
+    paused = false;
+    scoreEl.textContent = '0';
+    placeFood();
+  }
+
+  function placeFood() {
+    while (true) {
+      const f = { x: rand(CELLS), y: rand(CELLS) };
+      if (!snake.some(s => s.x === f.x && s.y === f.y)) { food = f; return; }
+    }
+  }
+  function rand(n) { return Math.floor(Math.random() * n); }
+
+  function setDir(name) {
+    const map = {
+      up:    { x: 0, y: -1 },
+      down:  { x: 0, y: 1 },
+      left:  { x: -1, y: 0 },
+      right: { x: 1, y: 0 },
+    };
+    const d = map[name];
+    if (!d) return;
+    if (d.x === -dir.x && d.y === -dir.y) return; // no reversing
+    if (d.x === nextDir.x && d.y === nextDir.y) return;
+    nextDir = d;
+    if (running && !paused) sTurn();
+  }
+
+  function step() {
+    dir = nextDir;
+    let nx = snake[0].x + dir.x;
+    let ny = snake[0].y + dir.y;
+
+    if (wrap) {
+      nx = (nx + CELLS) % CELLS;
+      ny = (ny + CELLS) % CELLS;
+    } else if (nx < 0 || ny < 0 || nx >= CELLS || ny >= CELLS) {
+      return gameOver();
+    }
+
+    const head = { x: nx, y: ny };
+
+    if (snake.some(s => s.x === head.x && s.y === head.y)) {
+      return gameOver();
+    }
+
+    snake.unshift(head);
+
+    if (head.x === food.x && head.y === food.y) {
+      score += scorePerFood;
+      scoreEl.textContent = score;
+      if (score > best) { best = score; bestEl.textContent = best; localStorage.setItem('snakeBest', best); }
+      sEat();
+      placeFood();
+      const cfg = DIFFS[diffKey];
+      const eaten = score / scorePerFood;
+      speed = Math.max(cfg.min, cfg.start - eaten * cfg.ramp);
+      restartLoop();
+    } else {
+      snake.pop();
+    }
+    draw();
+  }
+
+  function draw() {
+    ctx.fillStyle = '#c4d77a';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    drawCell(food.x, food.y, '#7a2d1f', 0.18);
+    snake.forEach((s, i) => drawCell(s.x, s.y, i === 0 ? '#1d2a13' : '#2c3a1f', 0.12));
+  }
+
+  function drawCell(cx, cy, color, inset) {
+    const pad = SIZE * inset;
+    ctx.fillStyle = color;
+    ctx.fillRect(cx * SIZE + pad, cy * SIZE + pad, SIZE - pad * 2, SIZE - pad * 2);
+  }
+
+  function restartLoop() {
+    clearInterval(loopId);
+    loopId = setInterval(() => { if (!paused) step(); }, speed);
+  }
+
+  function start() {
+    ensureAudio();
+    reset();
+    running = true;
+    overlay.classList.add('hidden');
+    draw();
+    restartLoop();
+  }
+
+  function gameOver() {
+    clearInterval(loopId);
+    running = false;
+    sOver();
+    overlay.classList.remove('hidden');
+    overlay.innerHTML =
+      '<h1>אבוד!</h1>' +
+      '<p>הניקוד שלך: <b>' + score + '</b><br>שיא: <b>' + best + '</b></p>' +
+      '<button class="btn" id="restartBtn">שחק שוב</button>';
+    document.getElementById('restartBtn').onclick = start;
+  }
+
+  function togglePause() {
+    if (!running) return;
+    paused = !paused;
+    if (paused) {
+      ctx.fillStyle = 'rgba(20,28,15,.55)';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.fillStyle = '#aef58a';
+      ctx.font = 'bold 24px Segoe UI, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('הושהה', canvas.width / 2, canvas.height / 2);
+    } else {
+      draw();
+    }
+  }
+
+  // ---- input ----
+  startBtn.onclick = start;
+
+  document.addEventListener('keydown', e => {
+    const keys = {
+      ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right',
+      w: 'up', s: 'down', a: 'left', d: 'right'
+    };
+    if (e.key === ' ') { e.preventDefault(); togglePause(); return; }
+    if (keys[e.key]) { e.preventDefault(); setDir(keys[e.key]); }
+  });
+
+  document.querySelectorAll('.ctl').forEach(btn => {
+    btn.addEventListener('click', () => setDir(btn.dataset.dir));
+  });
+
+  canvas.addEventListener('click', togglePause);
+
+  let touchStart = null;
+  canvas.addEventListener('touchstart', e => {
+    touchStart = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+  }, { passive: true });
+  canvas.addEventListener('touchend', e => {
+    if (!touchStart) return;
+    const t = e.changedTouches[0];
+    const dx = t.clientX - touchStart.x;
+    const dy = t.clientY - touchStart.y;
+    if (Math.abs(dx) < 20 && Math.abs(dy) < 20) { togglePause(); touchStart = null; return; }
+    if (Math.abs(dx) > Math.abs(dy)) setDir(dx > 0 ? 'right' : 'left');
+    else setDir(dy > 0 ? 'down' : 'up');
+    touchStart = null;
+  }, { passive: true });
+
+  // first paint
+  reset();
+  draw();
+})();
+</script>
+</body>
+</html>
