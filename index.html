@@ -253,13 +253,20 @@
 
   // difficulty -> {start speed, min speed, ramp per food}
   const DIFFS = {
-    easy:   { start: 200, min: 110, ramp: 2, mult: 1 },
-    normal: { start: 150, min: 80,  ramp: 4, mult: 1 },
-    hard:   { start: 100, min: 55,  ramp: 6, mult: 2 },
+    easy:   { start: 200, min: 110, ramp: 2 },
+    normal: { start: 150, min: 80,  ramp: 4 },
+    hard:   { start: 100, min: 55,  ramp: 6 },
   };
   let diffKey = 'normal';
 
-  let snake, dir, nextDir, food, score, speed, loopId, running, paused, wrap, scorePerFood;
+  // ---- bonus ball settings ----
+  const BONUS_EVERY = 5;       // כדור בונוס אחרי כל 5 כדורים רגילים
+  const BONUS_LIFE_MS = 6000;  // כמה זמן הבונוס נשאר על המסך
+  const BONUS_MAX = 10;        // ניקוד אם תופסים מיד
+  const BONUS_MIN = 2;         // ניקוד אם תופסים ממש בסוף
+
+  let snake, dir, nextDir, food, score, speed, loopId, running, paused, wrap;
+  let foodEaten, bonus, bonusStart, bonusTimer, animId;
 
   let best = +(localStorage.getItem('snakeBest') || 0);
   bestEl.textContent = best;
@@ -290,6 +297,10 @@
   }
   const sEat  = () => beep(660, 0.09, 'square', 0.10);
   const sTurn = () => beep(330, 0.04, 'square', 0.05);
+  function sBonus() {
+    [660, 880, 1175].forEach((f, i) =>
+      setTimeout(() => beep(f, 0.10, 'square', 0.10), i * 70));
+  }
   function sOver() {
     if (!soundOn || !audioCtx) return;
     [440, 330, 220, 165].forEach((f, i) =>
@@ -317,21 +328,44 @@
     dir = { x: 1, y: 0 };
     nextDir = { x: 1, y: 0 };
     score = 0;
+    foodEaten = 0;
     speed = cfg.start;
-    scorePerFood = 10 * cfg.mult;
     wrap = wrapToggle.checked;
     paused = false;
+    clearBonus();
     scoreEl.textContent = '0';
     placeFood();
   }
 
-  function placeFood() {
+  // מוצא תא ריק (לא על הנחש, האוכל או הבונוס)
+  function freeCell() {
     while (true) {
-      const f = { x: rand(CELLS), y: rand(CELLS) };
-      if (!snake.some(s => s.x === f.x && s.y === f.y)) { food = f; return; }
+      const c = { x: rand(CELLS), y: rand(CELLS) };
+      const onSnake = snake.some(s => s.x === c.x && s.y === c.y);
+      const onFood = food && food.x === c.x && food.y === c.y;
+      const onBonus = bonus && bonus.x === c.x && bonus.y === c.y;
+      if (!onSnake && !onFood && !onBonus) return c;
     }
   }
+  function placeFood() { food = freeCell(); }
   function rand(n) { return Math.floor(Math.random() * n); }
+
+  // ---- bonus ball ----
+  function spawnBonus() {
+    bonus = freeCell();
+    bonusStart = Date.now();
+    clearTimeout(bonusTimer);
+    bonusTimer = setTimeout(() => { bonus = null; draw(); }, BONUS_LIFE_MS);
+  }
+  function clearBonus() {
+    bonus = null;
+    clearTimeout(bonusTimer);
+  }
+  // ניקוד הבונוס תלוי בכמה מהר תפסו אותו
+  function bonusPoints() {
+    const frac = Math.max(0, 1 - (Date.now() - bonusStart) / BONUS_LIFE_MS);
+    return BONUS_MIN + Math.round((BONUS_MAX - BONUS_MIN) * frac);
+  }
 
   function setDir(name) {
     const map = {
@@ -368,27 +402,72 @@
 
     snake.unshift(head);
 
+    let grew = false;
+
+    // אכילת כדור בונוס (גדול)
+    if (bonus && head.x === bonus.x && head.y === bonus.y) {
+      addScore(bonusPoints());
+      sBonus();
+      clearBonus();
+      grew = true;
+    }
+
+    // אכילת כדור רגיל
     if (head.x === food.x && head.y === food.y) {
-      score += scorePerFood;
-      scoreEl.textContent = score;
-      if (score > best) { best = score; bestEl.textContent = best; localStorage.setItem('snakeBest', best); }
+      addScore(1);
+      foodEaten++;
       sEat();
       placeFood();
+      // אחרי כל 5 כדורים רגילים — מופיע כדור בונוס
+      if (foodEaten % BONUS_EVERY === 0) spawnBonus();
       const cfg = DIFFS[diffKey];
-      const eaten = score / scorePerFood;
-      speed = Math.max(cfg.min, cfg.start - eaten * cfg.ramp);
+      speed = Math.max(cfg.min, cfg.start - foodEaten * cfg.ramp);
       restartLoop();
-    } else {
-      snake.pop();
+      grew = true;
     }
+
+    if (!grew) snake.pop();
     draw();
+  }
+
+  function addScore(pts) {
+    score += pts;
+    scoreEl.textContent = score;
+    if (score > best) {
+      best = score; bestEl.textContent = best;
+      localStorage.setItem('snakeBest', best);
+    }
   }
 
   function draw() {
     ctx.fillStyle = '#c4d77a';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     drawCell(food.x, food.y, '#7a2d1f', 0.18);
+    if (bonus) drawBonus();
     snake.forEach((s, i) => drawCell(s.x, s.y, i === 0 ? '#1d2a13' : '#2c3a1f', 0.12));
+  }
+
+  // כדור בונוס: גדול יותר, פועם, ומהבהב כשהוא עומד להיעלם
+  function drawBonus() {
+    const elapsed = Date.now() - bonusStart;
+    const frac = Math.max(0, 1 - elapsed / BONUS_LIFE_MS);
+    // בשנייה האחרונה — מהבהב
+    if (frac < 0.18 && Math.floor(elapsed / 150) % 2 === 0) return;
+
+    const cx = bonus.x * SIZE + SIZE / 2;
+    const cy = bonus.y * SIZE + SIZE / 2;
+    const pulse = 1 + 0.12 * Math.sin(elapsed / 120);
+    const r = (SIZE * 0.7) * pulse; // גדול מתא רגיל
+
+    ctx.fillStyle = '#b5471f';
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.fill();
+    // נקודת הדגשה
+    ctx.fillStyle = 'rgba(255,220,140,.7)';
+    ctx.beginPath();
+    ctx.arc(cx - r * 0.25, cy - r * 0.25, r * 0.3, 0, Math.PI * 2);
+    ctx.fill();
   }
 
   function drawCell(cx, cy, color, inset) {
@@ -411,6 +490,8 @@
     overlay.classList.add('hidden');
     draw();
     restartLoop();
+    clearInterval(animId);
+    animId = setInterval(() => { if (running && !paused && bonus) draw(); }, 80);
   }
 
   // שולח את הניקוד לגיליון Google Sheets (fire-and-forget)
@@ -501,6 +582,8 @@
 
   function gameOver() {
     clearInterval(loopId);
+    clearInterval(animId);
+    clearBonus();
     running = false;
     sOver();
     submitScore();
