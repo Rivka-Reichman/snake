@@ -432,23 +432,48 @@
     } catch (e) { /* בלי לשבור את המשחק */ }
   }
 
-  // מציג את טבלת השיאים מתוך הגיליון
-  async function showLeaderboard() {
+  // מציג את טבלת השיאים מתוך הגיליון (דרך JSONP כדי לעקוף CORS)
+  let jsonpSeq = 0;
+  function showLeaderboard() {
     overlay.classList.remove('hidden');
     overlay.innerHTML = '<h1>🏆 טבלת שיאים</h1><p>טוען...</p>';
-    let rows = [];
-    if (ENDPOINT_URL) {
-      try {
-        const res = await fetch(ENDPOINT_URL);
-        const data = await res.json();
-        rows = (data.scores || data || []);
-      } catch (e) { rows = null; }
+
+    if (!ENDPOINT_URL) {
+      renderBoard(null, 'הטבלה עדיין לא חוברה לגיליון.');
+      return;
     }
+
+    const cbName = 'snakeCb' + (++jsonpSeq);
+    let done = false;
+    const cleanup = () => {
+      delete window[cbName];
+      if (script.parentNode) script.parentNode.removeChild(script);
+      clearTimeout(timer);
+    };
+    window[cbName] = data => {
+      if (done) return; done = true;
+      cleanup();
+      renderBoard((data && data.scores) || []);
+    };
+    const script = document.createElement('script');
+    script.src = ENDPOINT_URL + '?callback=' + cbName + '&t=' + jsonpSeq;
+    script.onerror = () => {
+      if (done) return; done = true;
+      cleanup();
+      renderBoard(null, 'לא הצלחתי לטעון את הטבלה כרגע.');
+    };
+    const timer = setTimeout(() => {
+      if (done) return; done = true;
+      cleanup();
+      renderBoard(null, 'הטעינה ארכה יותר מדי. נסו שוב.');
+    }, 8000);
+    document.body.appendChild(script);
+  }
+
+  function renderBoard(rows, errMsg) {
     let html = '<h1>🏆 טבלת שיאים</h1>';
     if (rows === null) {
-      html += '<p>לא הצלחתי לטעון את הטבלה כרגע.</p>';
-    } else if (!ENDPOINT_URL) {
-      html += '<p>הטבלה עדיין לא חוברה לגיליון.</p>';
+      html += '<p>' + (errMsg || 'שגיאה') + '</p>';
     } else if (rows.length === 0) {
       html += '<p>עדיין אין תוצאות — היו הראשונים!</p>';
     } else {

@@ -44,8 +44,17 @@ function doGet(e) {
       wrap: values[i][4]
     });
   }
+  var json = JSON.stringify({ scores: scores });
+
+  // אם הדפדפן מבקש JSONP (callback) — עוטפים בפונקציה כדי לעקוף CORS
+  var callback = e && e.parameter && e.parameter.callback;
+  if (callback) {
+    return ContentService
+      .createTextOutput(callback + '(' + json + ')')
+      .setMimeType(ContentService.MimeType.JAVASCRIPT);
+  }
   return ContentService
-    .createTextOutput(JSON.stringify({ scores: scores }))
+    .createTextOutput(json)
     .setMimeType(ContentService.MimeType.JSON);
 }
 
