@@ -118,6 +118,43 @@
   }
   .toggle-row input { width: 18px; height: 18px; accent-color: #aef58a; }
 
+  .name-input {
+    width: 100%;
+    background: #22301a;
+    border: 2px solid #2c3a1f;
+    color: #d7f0c4;
+    border-radius: 10px;
+    padding: 10px 12px;
+    font-size: 15px;
+    text-align: center;
+    font-family: inherit;
+  }
+  .name-input:focus { outline: none; border-color: #aef58a; }
+  .name-input::placeholder { color: #cde6c0; opacity: .45; }
+
+  .board-list {
+    width: 100%;
+    max-height: 180px;
+    overflow-y: auto;
+    text-align: right;
+    font-size: 13px;
+  }
+  .board-list .row {
+    display: flex;
+    justify-content: space-between;
+    padding: 5px 8px;
+    border-bottom: 1px solid rgba(174,245,138,.12);
+  }
+  .board-list .row .rk { opacity: .6; width: 24px; }
+  .board-list .row .nm { flex: 1; text-align: right; padding: 0 8px; }
+  .board-list .row .sc { color: #aef58a; font-weight: 700; }
+  .board-list .row.me { background: rgba(174,245,138,.1); border-radius: 6px; }
+  .link-row { display: flex; gap: 8px; }
+  .btn.ghost {
+    background: transparent; color: #aef58a; border: 2px solid #2c3a1f;
+    padding: 9px 18px; font-size: 14px;
+  }
+
   .controls {
     display: grid;
     grid-template-columns: repeat(3, 64px);
@@ -161,6 +198,7 @@
       <canvas id="board" width="320" height="320"></canvas>
       <div class="overlay" id="overlay">
         <h1>SNAKE</h1>
+        <input class="name-input" id="nameInput" maxlength="20" placeholder="השם שלך...">
         <div class="opt-group">
           <div class="opt-title">רמת קושי</div>
           <div class="seg" id="difficulty">
@@ -173,7 +211,10 @@
           <input type="checkbox" id="wrapToggle" checked>
           מעבר דרך הקירות
         </label>
-        <button class="btn" id="startBtn">התחל משחק</button>
+        <div class="link-row">
+          <button class="btn" id="startBtn">התחל משחק</button>
+          <button class="btn ghost" id="boardBtn">🏆 טבלה</button>
+        </div>
       </div>
     </div>
 
@@ -197,6 +238,15 @@
   const diffEl = document.getElementById('difficulty');
   const wrapToggle = document.getElementById('wrapToggle');
   const soundBtn = document.getElementById('soundBtn');
+  const nameInput = document.getElementById('nameInput');
+  const boardBtn = document.getElementById('boardBtn');
+
+  // ==== הדבק כאן את הכתובת של Google Apps Script אחרי הפריסה ====
+  const ENDPOINT_URL = '';
+  // =============================================================
+
+  let playerName = localStorage.getItem('snakeName') || '';
+  nameInput.value = playerName;
 
   const CELLS = 16;
   const SIZE = canvas.width / CELLS;
@@ -353,6 +403,8 @@
   }
 
   function start() {
+    playerName = (nameInput.value || '').trim().slice(0, 20) || 'אנונימי';
+    localStorage.setItem('snakeName', nameInput.value.trim());
     ensureAudio();
     reset();
     running = true;
@@ -361,16 +413,82 @@
     restartLoop();
   }
 
+  // שולח את הניקוד לגיליון Google Sheets (fire-and-forget)
+  function submitScore() {
+    if (!ENDPOINT_URL) return;
+    const payload = {
+      name: playerName,
+      score: score,
+      difficulty: diffKey,
+      wrap: wrap ? 'כן' : 'לא'
+    };
+    try {
+      fetch(ENDPOINT_URL, {
+        method: 'POST',
+        mode: 'no-cors',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify(payload)
+      }).catch(() => {});
+    } catch (e) { /* בלי לשבור את המשחק */ }
+  }
+
+  // מציג את טבלת השיאים מתוך הגיליון
+  async function showLeaderboard() {
+    overlay.classList.remove('hidden');
+    overlay.innerHTML = '<h1>🏆 טבלת שיאים</h1><p>טוען...</p>';
+    let rows = [];
+    if (ENDPOINT_URL) {
+      try {
+        const res = await fetch(ENDPOINT_URL);
+        const data = await res.json();
+        rows = (data.scores || data || []);
+      } catch (e) { rows = null; }
+    }
+    let html = '<h1>🏆 טבלת שיאים</h1>';
+    if (rows === null) {
+      html += '<p>לא הצלחתי לטעון את הטבלה כרגע.</p>';
+    } else if (!ENDPOINT_URL) {
+      html += '<p>הטבלה עדיין לא חוברה לגיליון.</p>';
+    } else if (rows.length === 0) {
+      html += '<p>עדיין אין תוצאות — היו הראשונים!</p>';
+    } else {
+      rows.sort((a, b) => (b.score || 0) - (a.score || 0));
+      html += '<div class="board-list">';
+      rows.slice(0, 20).forEach((r, i) => {
+        const mine = r.name === playerName ? ' me' : '';
+        html += '<div class="row' + mine + '"><span class="rk">' + (i + 1) +
+          '</span><span class="nm">' + escapeHtml(r.name || '—') +
+          '</span><span class="sc">' + (r.score || 0) + '</span></div>';
+      });
+      html += '</div>';
+    }
+    html += '<button class="btn" id="backBtn">חזרה</button>';
+    overlay.innerHTML = html;
+    document.getElementById('backBtn').onclick = showHome;
+  }
+
+  function showHome() { location.reload(); }
+
+  function escapeHtml(s) {
+    return String(s).replace(/[&<>"']/g, c =>
+      ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  }
+
   function gameOver() {
     clearInterval(loopId);
     running = false;
     sOver();
+    submitScore();
     overlay.classList.remove('hidden');
     overlay.innerHTML =
       '<h1>אבוד!</h1>' +
-      '<p>הניקוד שלך: <b>' + score + '</b><br>שיא: <b>' + best + '</b></p>' +
-      '<button class="btn" id="restartBtn">שחק שוב</button>';
+      '<p>' + escapeHtml(playerName) + ', הניקוד שלך: <b>' + score + '</b><br>שיא אישי: <b>' + best + '</b></p>' +
+      '<div class="link-row">' +
+      '<button class="btn" id="restartBtn">שחק שוב</button>' +
+      '<button class="btn ghost" id="boardBtn2">🏆 טבלה</button>' +
+      '</div>';
     document.getElementById('restartBtn').onclick = start;
+    document.getElementById('boardBtn2').onclick = showLeaderboard;
   }
 
   function togglePause() {
@@ -390,8 +508,11 @@
 
   // ---- input ----
   startBtn.onclick = start;
+  boardBtn.onclick = showLeaderboard;
+  nameInput.addEventListener('keydown', e => { if (e.key === 'Enter') start(); });
 
   document.addEventListener('keydown', e => {
+    if (e.target === nameInput) return; // אל תחטוף הקלדה בשדה השם
     const keys = {
       ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right',
       w: 'up', s: 'down', a: 'left', d: 'right'
